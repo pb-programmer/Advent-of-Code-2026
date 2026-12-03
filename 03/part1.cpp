@@ -1,5 +1,6 @@
 #include <fstream>
 #include <iostream>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -12,39 +13,28 @@ int main()
         return 1;
     }
 
-    std::vector<std::vector<int>> grid;
+    std::vector<uint8_t> grid;
     std::string line;
+    int grid_side_length = 0;
 
     // Read the file and convert into 2D array of 1s and 0s representing '#' and '.' respectively
     while (std::getline(input, line))
     {
-        std::vector<int> row;
-        row.reserve(line.size());
         for (char cell : line)
         {
-            if (cell == '#')
-                row.push_back(1);
-            else
-                row.push_back(0);
+            grid.push_back(cell == '#' ? 1 : 0);
         }
-        grid.push_back(std::move(row));
+        ++grid_side_length;
     }
 
-    int grid_side_length = grid.size();
     int squares_found = 0;
     for (int stepsize = 1; stepsize < grid_side_length; ++stepsize) {
-        int gap = grid_side_length - stepsize - 1;
-        std::vector<int> results;
-        results.resize((gap + 1) * (gap + 1), 0);
         for (int x = 0; x + stepsize < grid_side_length; ++x) {
             for (int y = 0; y + stepsize < grid_side_length; ++y) {
-                int conv = grid[x][y] + grid[x + stepsize][y] + grid[x][y + stepsize] + grid[x + stepsize][y + stepsize];
-                results.at(x * (gap + 1) + y) = conv;
-            }
-        }
-        for (int result : results) {
-            if (result == 4) {
-                ++squares_found;
+                // Utilize lazy evaluation to skip checking remaining corners if one is 0
+                int conv = grid[x * grid_side_length + y] && grid[(x + stepsize) * grid_side_length + y] && grid[x * grid_side_length + (y + stepsize)] && grid[(x + stepsize) * grid_side_length + (y + stepsize)];
+                if (conv == 1)
+                    ++squares_found;
             }
         }
     }
