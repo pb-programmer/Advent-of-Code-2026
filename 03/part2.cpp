@@ -24,6 +24,7 @@ int main()
     std::string line;
 
     uint8_t grid[GRID_SIZE][GRID_SIZE];
+    int next[GRID_SIZE + 1][GRID_SIZE + 1];
     std::vector<Point> points;
     uint8_t grid_side_length = 0;
 
@@ -39,20 +40,34 @@ int main()
             } else {
                 grid[grid_side_length][y] = 0;
             }
+            next[grid_side_length][y] = points.size();
             ++y;
         }
         ++grid_side_length;
     }
-
+    
+    next[grid_side_length][0] = points.size(); // Initialize the bottom-right corner of the next array
+    for (uint8_t i = 0; i < grid_side_length; ++i) {
+        next[i][grid_side_length] = next[i + 1][0];
+    }
     int squares_found = 0;
+
+    // std::cout << "DEBUG - next: " << "\n";
+    // for (int i = 0; i < grid_side_length + 1; ++i) {
+    //     for (int j = 0; j < grid_side_length + 1; ++j) {
+    //         std::cout << (int)next[i][j] << " ";
+    //     }
+    //     std::cout << "\n";
+    // }
 
     // Idea: Iterate "pairs of points" and check if they form the edge of a square
     // Only test for possible "top edge of a square edge", so x1 <= x2 and y1 < y2
     for (int i = 0; i < points.size(); ++i) {
         Point p1 = points[i];
+        // Only scan points to the right of p1 (p1.y < p2.y)
         for (int j = i + 1; j < points.size(); ++j) {
             Point p2 = points[j];
-            if (p1.x <= p2.x && p1.y < p2.y) {
+            if (p1.y < p2.y) {
                 // Check if the other two corners of the square exist
                 uint8_t dx = p2.x - p1.x;
                 uint8_t dy = p2.y - p1.y;
@@ -63,6 +78,9 @@ int main()
                 if (p3.y >= GRID_SIZE) continue;
                 
                 squares_found += grid[p3.x][p3.y] && grid[p4.x][p4.y];
+            } else {
+                // Skip points that are to the left of p1
+                j = next[p2.x][p1.y] - 1;
             }
         }
     }
