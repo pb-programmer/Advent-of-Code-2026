@@ -1,6 +1,8 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <cstdint>
+#include <unistd.h>
 #include <vector>
 
 struct Point {
@@ -21,8 +23,7 @@ int main()
 
     std::string line;
 
-    std::vector<uint8_t> grid;
-    grid.reserve(GRID_SIZE * GRID_SIZE);
+    uint8_t grid[GRID_SIZE][GRID_SIZE];
     std::vector<Point> points;
     uint8_t grid_side_length = 0;
 
@@ -34,9 +35,9 @@ int main()
         {
             if (cell == '#') {
                 points.push_back({grid_side_length, y});
-                grid.push_back(1);
+                grid[grid_side_length][y] = 1;
             } else {
-                grid.push_back(0);
+                grid[grid_side_length][y] = 0;
             }
             ++y;
         }
@@ -46,22 +47,22 @@ int main()
     int squares_found = 0;
 
     // Idea: Iterate "pairs of points" and check if they form the edge of a square
-    // Only test for possible "top edge of a square", so x1 < x2 and y1 < y2
+    // Only test for possible "top edge of a square edge", so x1 <= x2 and y1 < y2
     for (int i = 0; i < points.size(); ++i) {
         Point p1 = points[i];
         for (int j = i + 1; j < points.size(); ++j) {
             Point p2 = points[j];
-            if (p1.x < p2.x && p1.y <= p2.y) {
+            if (p1.x <= p2.x && p1.y < p2.y) {
                 // Check if the other two corners of the square exist
                 uint8_t dx = p2.x - p1.x;
                 uint8_t dy = p2.y - p1.y;
                 Point p3 = {p2.x - dy, p2.y + dx};
                 Point p4 = {p1.x - dy, p1.y + dx};
-                // Skip out of bounds points
-                if (p3.x < 0 || p3.y < 0 || p4.x < 0 || p4.y < 0) continue;
-                if (p3.x >= grid_side_length || p3.y >= grid_side_length || p4.x >= grid_side_length || p4.y >= grid_side_length) continue;
+                // Skip out of bounds points (p3 is always right of p4; p4 is always above or equal to p3)
+                if (p4.x < 0) continue;
+                if (p3.y >= GRID_SIZE) continue;
                 
-                squares_found += grid[p3.x * grid_side_length + p3.y] && grid[p4.x * grid_side_length + p4.y];
+                squares_found += grid[p3.x][p3.y] && grid[p4.x][p4.y];
             }
         }
     }
