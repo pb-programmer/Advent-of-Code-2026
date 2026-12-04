@@ -3,7 +3,6 @@
 #include <cstring>
 #include <cstdint>
 #include <unistd.h>
-#include <vector>
 #include <algorithm>
 
 struct Point {
@@ -19,14 +18,13 @@ static constexpr size_t READ_BUF_CAP = 1 << 16; // 64 KB
 alignas(64) static char buf[READ_BUF_CAP];
 alignas(64) static uint8_t grid[MAX_GRID_SIZE][MAX_GRID_SIZE];
 alignas(64) static uint16_t next[MAX_GRID_SIZE + 1][MAX_GRID_SIZE + 1];
-char output[64];
+static char output[64];
 alignas(64) static Point points[MAX_POINTS];
 
 // We expect ~22kb of STDIN input -> stdio has too much overhead, use a buffered read approach
 static size_t stdin_read_to_buffer(char* pBuff, size_t buf_cap) {
     size_t total = 0;
     // One read is probably sufficient, but loop to handle partial reads and EINTR just in case
-    // TODO: Check if one-shotting this improves performance and verify how reliable one-shotting is
     while (total < buf_cap) {
         ssize_t n = ::read(0, pBuff + total, buf_cap - total);
         if (n > 0) {
@@ -58,7 +56,7 @@ int main()
         tGrid[i] = 0;
     }
     volatile uint8_t* tNext = reinterpret_cast<volatile uint8_t*>(&next[0][0]);
-    for (size_t i = 0; i < (MAX_GRID_SIZE + 1) * (MAX_GRID_SIZE + 1) * sizeof(int); i += PAGE_SIZE) {
+    for (size_t i = 0; i < (MAX_GRID_SIZE + 1) * (MAX_GRID_SIZE + 1) * sizeof(next[0][0]); i += PAGE_SIZE) {
         tNext[i] = 0;
     }
     volatile uint8_t* tPoints = reinterpret_cast<volatile uint8_t*>(&points[0]);
@@ -74,15 +72,14 @@ int main()
     // Read the file and convert into 2D array of 1s and 0s representing '#' and '.' respectively
     for (uint8_t x = 0; x < grid_side_length; ++x) {
         size_t i = x * (grid_side_length + 1);
-        for (uint8_t y = 0; y < grid_side_length && i + 1 < bytes_read; ++y) {
+        for (uint8_t y = 0; y < grid_side_length; ++y) {
             i = x * (grid_side_length + 1) + y;
             char cell = buf[i];
-            if (cell == '#') {
-                points[points_count++] = {x, y};
-                grid[x][y] = 1;
-            } else {
-                grid[x][y] = 0;
-            }
+            // Remove the branching, always write the point coordinates. It's faster than
+            // the unpredictable branching. Gotta love them long CPU pipelines
+            points[points_count] = {x, y};
+            points_count+= (cell == '#');
+            grid[x][y] = (cell == '#');
             next[x][y] = points_count;
         }
     }
@@ -97,38 +94,39 @@ int main()
     // Idea: Iterate "pairs of points" and check if they form the edge of a square
     // Only test for possible "bottom edge of a square", so x1 <= x2 and y1 < y2
     // p3 and p4 "above" and "to the right" of p1 and p2
-    for (int i = next[1][0] - 1; i < points_count; ++i) {
+    for (size_t i = next[0][grid_side_length - 1]; i < points_count; ++i) {
         Point p1 = points[i];
-        // Only scan points to the right of p1 (p1.y < p2.y)
-        for (int j = i + 1; j < points_count; ++j) {
+        // Process "same row" points for part1 and part2
+        uint8_t max_y = std::min(p1.y + p1.x, grid_side_length - 1);
+        for (int j = next[p1.x][p1.y] ; j < next[p1.x][max_y]; ++j) {
             Point p2 = points[j];
-            if (p1.y < p2.y) {
-                // Check if the other two corners of the square exist
-                int16_t dx = p2.x - p1.x;
+            int16_t dy = p2.y - p1.y;
+            Point p3 = {static_cast<int16_t>(p2.x - dy), static_cast<int16_t>(p2.y)};
+            Point p4 = {static_cast<int16_t>(p1.x - dy), static_cast<int16_t>(p1.y)};
+            part1_found += grid[p3.x][p3.y] & grid[p4.x][p4.y];
+            part2_found += grid[p3.x][p3.y] & grid[p4.x][p4.y];
+        }
+
+        // Continue with lower rows for part2 only
+        // For each row, find the eligible quadrant (to the right and to the bottom) 
+        // to search for p2 without going out of bounds
+        int max_r = std::min(static_cast<int>(grid_side_length), static_cast<int>(p1.x + grid_side_length - 1 - p1.y));
+        for (int r = p1.x + 1; r < max_r; ++r) {
+            int16_t dx = r - p1.x;
+            uint8_t max_y = std::min(p1.y + p1.x, grid_side_length - 1 - dx);
+            // if (dx > grid_side_length - 2 - p1.y) {
+            //     break; 
+            // }
+            for (int j = next[r][p1.y] ; j < next[r][max_y]; ++j) {
+                Point p2 = points[j];
                 int16_t dy = p2.y - p1.y;
-                
-                // No need to check further points below current p2 if dx exceeds the remaining width already
-                // p3 would always be "out of bounds"
-                if (dx > grid_side_length - 2 - p1.y) {
-                    break; 
-                }
-                // Skip rest of row as p2 is too far to the right to form a valid square
-                // p4 would be "outside the top" or p3 would be "outside the right"
-                if (p2.y > std::min(p1.y + p1.x, grid_side_length - 1 - dx)) {
-                    j = next[p2.x + 1][p1.y] - 1;
-                    continue;
-                }
                 Point p3 = {static_cast<int16_t>(p2.x - dy), static_cast<int16_t>(p2.y + dx)};
                 Point p4 = {static_cast<int16_t>(p1.x - dy), static_cast<int16_t>(p1.y + dx)};
-
                 part2_found += grid[p3.x][p3.y] & grid[p4.x][p4.y];
-                // Use maths instead of if to avoid branches
-                part1_found += (dx == 0) &grid[p3.x][p3.y] & grid[p4.x][p4.y];
-            } else {
-                // Skip points that are to the left of p1
-                j = next[p2.x][p1.y] - 1;
             }
         }
+
+
     }
 
     int output_length = snprintf(output, sizeof(output), "%d\n%d\n", part1_found, part2_found);
